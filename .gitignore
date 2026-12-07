@@ -376,3 +376,5 @@ CLAUDE.md
 # Node (husky git hooks)
 node_modules/
 
+# Reports
+reports/
