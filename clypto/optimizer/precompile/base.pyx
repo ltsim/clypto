@@ -96,27 +96,20 @@ class DecoratedOptimizer:
     def solve(
         self,
         problem: dict | Problem,
-        termination: typing.Optional[Termination | dict] = None,
+        termination: typing.Any = None,
         seed: typing.Optional[int] = None,
     ) -> RuntimeAgent:
-        """Run the optimizer and return the best agent found so far (never worse than an earlier epoch).
-
-        The agent is a snapshot of the population's best, but it still carries
-        ``_evaluator``, a strong reference to this optimizer: a caller that stores the
-        returned agent pins this optimizer, its population and the agents behind it
-        (+3 refs on ``problem``) until the agent is dropped. Bounded and
-        caller-controlled; copy ``agent.solution`` when only the values are needed.
-        """
+        """Run the optimizer and return the best agent found so far (never worse than an earlier epoch)."""
         self._bind_problem(problem, seed)
         assert self.problem is not None and self.bounds is not None
 
         self.problem.n_evals = 0
         pop_size = typing.cast(int, self.pop_size)
         epochs = typing.cast(int, self.epoch)
-        # coerce keeps a seeded Problem's seed when no seed is passed: the run stream
-        # must follow it too, or only the initial population is reproducible.
-        self.rng = np.random.default_rng(seed if seed is not None else self.problem.seed)
+        self.rng = np.random.default_rng(seed)
         self.termination = self._build_termination(termination)
+        if self.termination is not None:
+            self.termination.check_epoch_cap(epochs)
         self.population = Population(pop_size)
         self.population.bind(self.problem, self.rng)
         self.population.extend([self.generate_agent() for _ in range(pop_size)])
@@ -125,22 +118,14 @@ class DecoratedOptimizer:
         self.g_best = None
         self._ratchet_best()
 
-        last_fitness, repeated_times = None, 0
         for epoch in range(1, epochs + 1):
             self.evolve(epoch)
             self._ratchet_best()
 
-            if self.termination is not None:
-                fit = self.g_best.fitness
-                if last_fitness is not None and abs(fit - last_fitness) <= self.termination.epsilon:
-                    repeated_times += 1
-                else:
-                    repeated_times = 0
-                last_fitness = fit
-                if self.termination.should_terminate(
-                    epoch, self.problem.n_evals, time.perf_counter(), repeated_times
-                ):
-                    break
+            if self.termination is not None and self.termination.update(
+                epoch, self.problem.n_evals, time.perf_counter(), self.g_best, self.problem.sense
+            ):
+                break
 
         return self.g_best
 
@@ -186,17 +171,9 @@ class DecoratedOptimizer:
         self.problem = Problem.coerce(problem, seed)
         self.bounds = self.problem.bounds
 
-    def _build_termination(
-        self, termination: typing.Optional[Termination | dict]
-    ) -> typing.Optional[Termination]:
-        if termination is None:
+    def _build_termination(self, termination: typing.Any) -> typing.Optional[Termination]:
+        term = Termination.coerce(termination)
+        if term is None:
             return None
-        if isinstance(termination, Termination):
-            term = termination
-        elif isinstance(termination, dict):
-            term = Termination(**termination)
-        else:
-            raise ValueError("Termination needs to be a dict or an instance of Termination class.")
-
         term.set_start_values(0, 0, time.perf_counter(), 0)
         return term

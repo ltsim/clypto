@@ -21,7 +21,9 @@ from clypto.optimizer.native.population import (
 )
 from clypto.optimizer.native.problem import Problem
 from clypto.optimizer.native.utils import validator
-from clypto.optimizer.termination import Termination
+from clypto.optimizer.termination import (
+    EarlyStop, MaxEpochs, MaxEvals, MaxTime, RelativeStagnation, RunState, StopCriterion, TargetFitness, Termination,
+)
 
 Optimizer = LegacyOptimizer
 
@@ -43,6 +45,14 @@ __all__ = [
     "SequenceBounds",
     "StringBounds",
     "Termination",
+    "EarlyStop",
+    "MaxEpochs",
+    "MaxEvals",
+    "MaxTime",
+    "RelativeStagnation",
+    "RunState",
+    "StopCriterion",
+    "TargetFitness",
     "TransferBounds",
     "Tracker",
     "agent",

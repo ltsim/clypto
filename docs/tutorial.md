@@ -200,7 +200,8 @@ and compilation.
 ## Stopping criteria
 
 By default an optimizer stops after `epoch` generations. You can also pass a
-`Termination` for function-evaluation, time, or early-stopping limits:
+`Termination` (or a plain dict with the same keys) for function-evaluation,
+time, or early-stopping limits:
 
 ```python
 from clypto import Termination
@@ -211,11 +212,92 @@ model.solve(
     termination={"max_epoch": 1000, "max_fe": 100_000, "max_time": 10},
     seed=1,
 )
+# equivalent: termination=Termination(max_epoch=1000, max_fe=100_000, max_time=10)
 ```
 
 The four criteria types are **MG** (maximum generations), **FE** (maximum
 function evaluations), **TB** (time bound), and **ES** (early stopping on a
-fitness plateau).
+fitness plateau):
+
+| Type | Option | Type / valid range | Meaning |
+| --- | --- | --- | --- |
+| MG | `max_epoch` | int, `[1, 10_000_000]` | stop after this many epochs |
+| FE | `max_fe` | int, `[10, 1_000_000_000]` | stop once the problem has been evaluated this many times |
+| TB | `max_time` | float, `[0.1, 1_000_000]` **seconds** | stop after this much wall-clock time since `solve()` started |
+| ES | `max_early_stop` | int, `[1, 100_000]` | stop after this many consecutive epochs in which the best fitness changed by no more than `epsilon` |
+| ES | `epsilon` | float, `[0, 1]`, default `1e-10` | tolerance of the ES plateau test |
+
+Rules:
+
+- At least one of `max_epoch`, `max_fe`, `max_time`, `max_early_stop` is
+  required; every option you leave out is simply not checked.
+- With several criteria, the **first one reached wins**. They are checked after
+  every epoch in the order MG, FE, TB, ES, so FE and TB can overshoot their limit
+  by up to one epoch's worth of evaluations or time. The reason is recorded in
+  `model.termination.message`.
+- `epoch` stays a **hard cap**: a termination can only stop a run earlier. If
+  `max_epoch` is larger than the optimizer's `epoch`, it can never fire and
+  `solve()` emits a `UserWarning`. Raise `epoch` instead.
+- Invalid input raises `ValueError` before the run starts: out-of-range values,
+  strings, booleans, non-integral floats for the integer options (`10.0` is
+  accepted, `10.5` is not), no criterion at all, and unknown option names (a typo
+  such as `max_epochs` is an error, not silently ignored).
+- The same rules apply to `@cy.optimizer` classes.
+
+### Custom criteria
+
+Besides the four built-in types you can stop on any rule of your own. A criterion
+is called once after every epoch with a read-only `RunState` and returns `True` to
+stop. The simplest form is a function:
+
+```python
+model.solve(problem, termination=lambda s: s.best_fitness < 1e-8, seed=1)
+```
+
+For a rule that needs its own state, subclass `StopCriterion`. `reset()` runs at the
+start of every `solve()`, so the same object can be reused:
+
+```python
+import clypto as cy
+
+class NoImprovement(cy.StopCriterion):
+    name = "NoImprovement"          # shown in model.termination.message
+
+    def __init__(self, patience):
+        self.patience = patience
+
+    def reset(self):
+        self.best, self.since = None, 0
+
+    def should_stop(self, state):
+        if self.best is None or state.is_better(state.best_fitness, self.best):
+            self.best, self.since = state.best_fitness, 0
+        else:
+            self.since += 1
+        return self.since >= self.patience
+
+model.solve(problem, termination=[NoImprovement(25), cy.MaxTime(30.0)], seed=1)
+```
+
+Where criteria can be passed: `solve(termination=...)` takes a `Termination`, a dict
+of its options, a single criterion or callable, or a list of them;
+`Termination(max_epoch=500, criteria=[...])` mixes the built-in options with custom
+ones. Criteria combine with `a | b` (any) and `a & b` (all).
+
+`RunState` fields: `epoch`, `n_evals`, `elapsed` (seconds), `best_fitness`,
+`best_solution` (a copy), `sense`, `history` (best fitness after each epoch),
+`stalled_epochs` (epochs in a row with a change below `Termination.epsilon`),
+`fitness_ago(k)` and `is_better(a, b)`.
+
+Included criteria: `MaxEpochs`, `MaxEvals`, `MaxTime`, `EarlyStop` (the classes behind
+`max_epoch`, `max_fe`, `max_time`, `max_early_stop`), plus `TargetFitness(value)` and
+`RelativeStagnation(epochs, rel_tol)`.
+
+Rules: the built-in options are checked first (MG, FE, TB, ES), then the custom
+criteria in the order given, and the first to return `True` wins; its `message` lands in
+`model.termination.message`. A criterion must return a `bool` (`TypeError`
+otherwise), and an exception raised inside one propagates out of `solve()`. Criteria
+run on the main thread between epochs, so they may use any Python.
 
 ## Reproducibility
 
@@ -227,12 +309,6 @@ g_best_a = PSO.OriginalPSO(epoch=200, pop_size=50).solve(problem, seed=7)
 g_best_b = PSO.OriginalPSO(epoch=200, pop_size=50).solve(problem, seed=7)
 assert (g_best_a.solution == g_best_b.solution).all()
 ```
-
-A `Problem` built with `seed=` seeds the run as well: `solve(problem)` with no
-seed keeps that value instead of drawing from entropy, so `Problem(seed=7)` plus
-`solve(problem)` replays exactly like `solve(problem, seed=7)`. Build the
-`Problem` without a seed — or pass an explicit `seed` to `solve()` — for a fresh
-random run.
 
 ## Tracking
 

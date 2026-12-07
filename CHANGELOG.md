@@ -6,6 +6,16 @@ All notable changes to Clypto are documented in this file. The project follows [
 
 ### [Unreleased]
 
+#### Added
+- **Custom stop criteria**: `StopCriterion` (implement `should_stop(state)`, optional `reset()` / `message`), the read-only `RunState` it receives after every epoch, the built-in `MaxEpochs`, `MaxEvals`, `MaxTime`, `EarlyStop` and the new `TargetFitness` and `RelativeStagnation`. Pass them as `Termination(criteria=[...])`, or give `solve(termination=...)` a list, a single criterion or a plain callable `f(state) -> bool`; combine with `|` and `&`. `max_epoch` / `max_fe` / `max_time` / `max_early_stop` keep working and are evaluated first. `Termination.update(...)` replaces the early-stopping bookkeeping that both engines duplicated.
+
+#### Changed
+- **`Termination` validates strictly (BREAKING for invalid input)**: range and type errors raise `ValueError` instead of `TypeError`; unknown options (e.g. a typo `max_epochs`) and the never-read `termination=` keyword are rejected; fractional values such as `max_epoch=10.5` are rejected instead of truncated; `epsilon` is an explicit validated parameter in `[0, 1]`.
+- **`solve()` warns when `max_epoch` exceeds the optimizer's `epoch`** (`UserWarning`, both the native and the `@cy.optimizer` engines): `epoch` is the hard cap, so such a `max_epoch` never fires. Results are unchanged.
+
+#### Documentation
+- The tutorial's *Stopping criteria* section now lists every option's type, range and unit, the evaluation order, and the error rules; the `Termination` docstring no longer references the removed `vectorize` tree.
+
 ### [2026b2]
 
 #### Fixed
